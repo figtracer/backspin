@@ -25,9 +25,14 @@ impl<'a> Reader<'a> {
         self.pos
     }
 
+    /// The number of bytes left.
+    pub fn remaining(&self) -> usize {
+        self.data.len() - self.pos
+    }
+
     /// Copies up to `buf.len()` bytes into `buf`.
     pub fn read(&mut self, buf: &mut [u8]) {
-        let n = buf.len().min(self.data.len() - self.pos);
+        let n = buf.len().min(self.remaining());
         buf[..n].copy_from_slice(&self.data[self.pos..self.pos + n]);
         self.pos += n;
     }

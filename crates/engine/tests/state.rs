@@ -5,6 +5,8 @@
 
 use backspin_engine::{Engine, fst_state};
 use serde_json::Value;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
 const PRESET_DIR: &str = "/Applications/FL Studio 2026.app/Contents/Resources/FL/Data/Patches/Plugin presets/Effects/Gross Beat";
@@ -19,6 +21,32 @@ const PRESETS: [&str; 9] = [
     "Stutter",
     "Turntablist",
 ];
+
+/// Records the largest allocation of each thread, so a test can see what a load asks for.
+struct PeakAlloc;
+
+thread_local! {
+    static PEAK: Cell<usize> = const { Cell::new(0) };
+}
+
+unsafe impl GlobalAlloc for PeakAlloc {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        PEAK.with(|p| p.set(p.get().max(layout.size())));
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        PEAK.with(|p| p.set(p.get().max(layout.size())));
+        unsafe { System.alloc_zeroed(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+#[global_allocator]
+static ALLOC: PeakAlloc = PeakAlloc;
 
 fn json_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.amp/in/re/data/presets")
@@ -221,4 +249,31 @@ fn newer_state_is_ignored() {
     blob[4..8].copy_from_slice(&7i32.to_le_bytes());
     e.load_state(&blob);
     assert_eq!(e.params[0], 0);
+}
+
+/// A name can not be longer than the bytes that are left. A short blob that declares a huge name
+/// loads as the same blob with the exact length does, and the loader does not allocate for the
+/// declared length.
+#[test]
+fn huge_name_length_is_bounded_by_the_blob() {
+    const DECLARED: u32 = 64 << 20;
+    let mut head = Engine::new().save_state();
+    head.truncate(49);
+    let mut exact = head.clone();
+    exact.extend_from_slice(b"\x04Gate");
+    let mut huge = head;
+    huge.push(0xff);
+    huge.extend_from_slice(&DECLARED.to_le_bytes());
+    huge.extend_from_slice(b"Gate");
+
+    let mut want = Engine::new();
+    assert_eq!(want.load_state(&exact), exact.len());
+    let mut e = Engine::new();
+    PEAK.set(0);
+    let used = e.load_state(&huge);
+    let peak = PEAK.get();
+    assert_eq!(used, huge.len());
+    assert_eq!(e.banks[0].slots[0].name, "Gate");
+    assert_eq!(e.save_state(), want.save_state());
+    assert!(peak < 1 << 20, "the load allocated {peak} bytes at once");
 }

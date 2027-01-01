@@ -1,6 +1,6 @@
 //! Decodes and re-encodes every ShaperBox 3 factory preset installed on this machine.
 
-use backspin_shaperbox::read_preset;
+use backspin_shaperbox::{Tree, read_preset};
 use std::path::PathBuf;
 
 fn preset_files() -> Vec<PathBuf> {
@@ -46,4 +46,15 @@ fn every_preset_round_trips() {
     }
     assert!(encrypted <= 1, "{encrypted} presets without a plain header");
     assert!(ok > 1500, "only {ok} presets decoded");
+}
+
+/// A property or child count that the stream can not hold is a decode error. The decoder does not
+/// allocate for the declared count.
+#[test]
+fn huge_counts_are_decode_errors() {
+    let count = [&[8u8][..], &i64::MAX.to_le_bytes()].concat();
+    let props = [&b"T\0"[..], &count].concat();
+    assert_eq!(Tree::read(&props), Err("unterminated string".into()));
+    let children = [&b"T\0\0"[..], &count].concat();
+    assert_eq!(Tree::read(&children), Err("unterminated string".into()));
 }
