@@ -25,9 +25,14 @@ impl<'a> Reader<'a> {
         self.pos
     }
 
+    /// The number of bytes left.
+    pub fn remaining(&self) -> usize {
+        self.data.len() - self.pos
+    }
+
     /// Copies up to `buf.len()` bytes into `buf`.
     pub fn read(&mut self, buf: &mut [u8]) {
-        let n = buf.len().min(self.data.len() - self.pos);
+        let n = buf.len().min(self.remaining());
         buf[..n].copy_from_slice(&self.data[self.pos..self.pos + n]);
         self.pos += n;
     }
@@ -101,7 +106,9 @@ impl Envelope {
         if version >= 4 {
             return;
         }
-        let count = r.i32(0).max(0) as usize;
+        // A point takes at least 12 bytes, so a record never holds more points than the bytes
+        // that are left. A larger count would only add points that no read reaches.
+        let count = (r.i32(0).max(0) as usize).min(r.remaining());
         self.points.resize(count, Point::new(0.0, 0.0, 0.0, 0));
         if version < 1 {
             for p in &mut self.points {

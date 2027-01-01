@@ -137,17 +137,13 @@ impl Reader<'_> {
 
     fn tree(&mut self) -> Result<Tree, String> {
         let kind = self.cstring()?;
-        let n = self.cint()?;
-        let mut props = Vec::with_capacity(n.max(0) as usize);
-        for _ in 0..n {
-            let k = self.cstring()?;
-            props.push((k, self.var()?));
-        }
-        let n = self.cint()?;
-        let mut children = Vec::with_capacity(n.max(0) as usize);
-        for _ in 0..n {
-            children.push(self.tree()?);
-        }
+        // The counts come from the stream, so they do not size the vectors up front.
+        let props = (0..self.cint()?)
+            .map(|_| Ok((self.cstring()?, self.var()?)))
+            .collect::<Result<_, String>>()?;
+        let children = (0..self.cint()?)
+            .map(|_| self.tree())
+            .collect::<Result<_, _>>()?;
         Ok(Tree {
             kind,
             props,

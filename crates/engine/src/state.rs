@@ -189,6 +189,9 @@ impl Engine {
 
 /// Reads a slot name (0x70e80): a u8 length (0xff: a u32 length follows), the bytes, trailing
 /// bytes below 0x20 stripped, decoded as UTF-8.
+///
+/// A length past the end of the blob gives the bytes that are left: the original reads them over
+/// a zeroed buffer and the strip removes the zero tail, so the buffer does not need that tail.
 fn read_name(r: &mut Reader<'_>) -> String {
     let n = r.u8(0);
     let n = if n == 0xff {
@@ -196,7 +199,7 @@ fn read_name(r: &mut Reader<'_>) -> String {
     } else {
         n as usize
     };
-    let mut bytes = vec![0u8; n];
+    let mut bytes = vec![0u8; n.min(r.remaining())];
     r.read(&mut bytes);
     while bytes.last().is_some_and(|&b| b < 0x20) {
         bytes.pop();
