@@ -277,3 +277,31 @@ fn huge_name_length_is_bounded_by_the_blob() {
     assert_eq!(e.save_state(), want.save_state());
     assert!(peak < 1 << 20, "the load allocated {peak} bytes at once");
 }
+
+/// An envelope record can not hold more points than the bytes that are left. A short blob that
+/// declares a huge count loads as the same blob with a count of 0 does, and the loader does not
+/// allocate for the declared count.
+#[test]
+fn huge_point_count_is_bounded_by_the_blob() {
+    let mut head = Engine::new().save_state();
+    head.truncate(49);
+    // An empty name, the three sync words and the three flag bytes, then the record header.
+    head.extend_from_slice(&[0; 16]);
+    head.extend_from_slice(&3i32.to_le_bytes());
+    head.extend_from_slice(&3i32.to_le_bytes());
+    let mut empty = head.clone();
+    empty.extend_from_slice(&0i32.to_le_bytes());
+    let mut huge = head;
+    huge.extend_from_slice(&1_000_000i32.to_le_bytes());
+
+    let mut want = Engine::new();
+    assert_eq!(want.load_state(&empty), empty.len());
+    let mut e = Engine::new();
+    PEAK.set(0);
+    let used = e.load_state(&huge);
+    let peak = PEAK.get();
+    assert_eq!(used, huge.len());
+    assert_eq!(e.banks[0].slots[0].env.points.len(), 2);
+    assert_eq!(e.save_state(), want.save_state());
+    assert!(peak < 1 << 20, "the load allocated {peak} bytes at once");
+}

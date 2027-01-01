@@ -106,7 +106,9 @@ impl Envelope {
         if version >= 4 {
             return;
         }
-        let count = r.i32(0).max(0) as usize;
+        // A point takes at least 12 bytes, so a record never holds more points than the bytes
+        // that are left. A larger count would only add points that no read reaches.
+        let count = (r.i32(0).max(0) as usize).min(r.remaining());
         self.points.resize(count, Point::new(0.0, 0.0, 0.0, 0));
         if version < 1 {
             for p in &mut self.points {
